@@ -15,7 +15,6 @@ package Engine is
    type Vampire_Record is record
       Row      : Integer := 0;
       Col      : Integer := 0;
-      Alive    : Boolean := False;
       Trapped  : Boolean := False;  --  Currently surrounded by blocks/walls
    end record;
 

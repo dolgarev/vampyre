@@ -13,6 +13,49 @@ package body Engine is
       ( 0, -1),          ( 0, 1),
       ( 1, -1), ( 1, 0), ( 1, 1)];
 
+   --  A walkable cell is inside the map and free for a moving vampire.
+   function Is_Walkable
+     (State : Game_State; Row, Col : Integer) return Boolean
+   is
+   begin
+      return Row in 1 .. Max_Rows
+        and then Col in 1 .. Max_Cols
+        and then (State.Map (Row, Col) = Space
+                  or else State.Map (Row, Col) = Player);
+   end Is_Walkable;
+
+   --  True when level progression is halted regardless of the player state.
+   function Level_Inactive (State : Game_State) return Boolean is
+     (State.Game_Over or else State.Level_Complete);
+
+   --  True when no player or vampire updates may be processed.
+   function Game_Paused (State : Game_State) return Boolean is
+     (State.Player_Dead or else Level_Inactive (State));
+
+   procedure Start_Death (State : in out Game_State) is
+   begin
+      State.Player_Dead := True;
+      State.Death_Timer := Settings.Death_Animation_Ticks;
+   end Start_Death;
+
+   procedure Recalc_Alive (State : in out Game_State) is
+      Count : Integer := 0;
+   begin
+      for I in 1 .. State.Num_Vampires loop
+         if not State.Vampires (I).Trapped then
+            Count := Count + 1;
+         end if;
+      end loop;
+      State.Alive_Vampires := Count;
+   end Recalc_Alive;
+
+   procedure Check_Level_Complete (State : in out Game_State) is
+   begin
+      if State.Alive_Vampires = 0 then
+         State.Level_Complete := True;
+      end if;
+   end Check_Level_Complete;
+
    ---------------------------------------------------------------------------
    --  Is_Trapped
    ---------------------------------------------------------------------------
@@ -21,18 +64,9 @@ package body Engine is
    is
    begin
       for D of Dirs_8 loop
-         declare
-            NR : constant Integer := VR + D.DR;
-            NC : constant Integer := VC + D.DC;
-         begin
-            if NR in 1 .. Max_Rows and then NC in 1 .. Max_Cols then
-               if State.Map (NR, NC) = Space or else
-                  State.Map (NR, NC) = Player
-               then
-                  return False;  --  at least one escape route exists
-               end if;
-            end if;
-         end;
+         if Is_Walkable (State, VR + D.DR, VC + D.DC) then
+            return False;  --  at least one escape route exists
+         end if;
       end loop;
       return True;  --  no escape routes
    end Is_Trapped;
@@ -94,7 +128,7 @@ package body Engine is
       State := (Map             => [others => [others => Space]],
                 Player_Row      => (Max_Rows + 1) / 2,
                 Player_Col      => (Max_Cols + 1) / 2,
-                Vampires        => [others => (0, 0, False, False)],
+                Vampires        => [others => (Row => 0, Col => 0, Trapped => False)],
                 Num_Vampires    => Num_Vamps,
                 Alive_Vampires  => Num_Vamps,
                 Steps           => 0,
@@ -155,7 +189,7 @@ package body Engine is
                   end if;
                end loop;
 
-               State.Vampires (I) := (Row => VR, Col => VC, Alive => True, Trapped => False);
+               State.Vampires (I) := (Row => VR, Col => VC, Trapped => False);
                State.Map (VR, VC) := Vampire;
             end;
          end loop;
@@ -266,7 +300,7 @@ package body Engine is
        end Advance_Player;
 
     begin
-       if State.Player_Dead or State.Game_Over or State.Level_Complete then
+       if Game_Paused (State) then
           return;
        end if;
 
@@ -287,16 +321,13 @@ package body Engine is
              Advance_Player;
 
           when Vampire =>
-             State.Player_Dead := True;
-             State.Death_Timer := 20;
+             Start_Death (State);
 
           when Player =>
              null;  --  should never happen
        end case;
 
-       if State.Alive_Vampires = 0 then
-          State.Level_Complete := True;
-       end if;
+       Check_Level_Complete (State);
     end Move_Player;
 
    ---------------------------------------------------------------------------
@@ -314,17 +345,13 @@ package body Engine is
           for D of Dirs_8 loop
              NR := VR + D.DR;
              NC := VC + D.DC;
-             if NR in 1 .. Max_Rows and then NC in 1 .. Max_Cols then
-                if State.Map (NR, NC) = Space or else
-                   State.Map (NR, NC) = Player
-                then
-                   Dist := Integer'Max
-                     (abs (NR - State.Player_Row),
-                      abs (NC - State.Player_Col));
-                   if Dist < Best_Dist then
-                      Best_Dist := Dist;
-                      Best      := D;
-                   end if;
+             if Is_Walkable (State, NR, NC) then
+                Dist := Integer'Max
+                  (abs (NR - State.Player_Row),
+                   abs (NC - State.Player_Col));
+                if Dist < Best_Dist then
+                   Best_Dist := Dist;
+                   Best      := D;
                 end if;
              end if;
           end loop;
@@ -339,39 +366,35 @@ package body Engine is
 
        NR, NC : Integer;
     begin
-       if State.Player_Dead or State.Game_Over or State.Level_Complete then
+       if Game_Paused (State) then
           return;
        end if;
 
        --  Pass 1: evaluate traps and compute movement targets
        for I in 1 .. State.Num_Vampires loop
-          if State.Vampires (I).Alive then
-             declare
-                VR : constant Integer := State.Vampires (I).Row;
-                VC : constant Integer := State.Vampires (I).Col;
-             begin
-                if Is_Trapped (State, VR, VC) then
-                   State.Vampires (I).Trapped := True;
-                   Targets (I) := (Should_Move => False, Row => 0, Col => 0);
-                else
-                   State.Vampires (I).Trapped := False;
-                   declare
-                      Step : constant Dir_Offset := Best_Step (VR, VC);
-                   begin
-                      if Step.DR /= 0 or else Step.DC /= 0 then
-                         Targets (I) := (Should_Move => True,
-                                         Row => VR + Step.DR,
-                                         Col => VC + Step.DC);
-                      else
-                         Targets (I) :=
-                           (Should_Move => False, Row => 0, Col => 0);
-                      end if;
-                   end;
-                end if;
-             end;
-          else
-             Targets (I) := (Should_Move => False, Row => 0, Col => 0);
-          end if;
+          declare
+             VR : constant Integer := State.Vampires (I).Row;
+             VC : constant Integer := State.Vampires (I).Col;
+          begin
+             if Is_Trapped (State, VR, VC) then
+                State.Vampires (I).Trapped := True;
+                Targets (I) := (Should_Move => False, Row => 0, Col => 0);
+             else
+                State.Vampires (I).Trapped := False;
+                declare
+                   Step : constant Dir_Offset := Best_Step (VR, VC);
+                begin
+                   if Step.DR /= 0 or else Step.DC /= 0 then
+                      Targets (I) := (Should_Move => True,
+                                      Row => VR + Step.DR,
+                                      Col => VC + Step.DC);
+                   else
+                      Targets (I) :=
+                        (Should_Move => False, Row => 0, Col => 0);
+                   end if;
+                end;
+             end if;
+          end;
        end loop;
 
        --  Pass 2: apply all moves
@@ -399,24 +422,14 @@ package body Engine is
                    VR := NR;
                    VC := NC;
                    State.Map (NR, NC) := Vampire;
-                   State.Player_Dead  := True;
-                   State.Death_Timer  := 20;
+                   Start_Death (State);
                 end if;
              end;
           end if;
        end loop;
 
-       --  Recalculate alive vampires from scratch
-       State.Alive_Vampires := 0;
-       for I in 1 .. State.Num_Vampires loop
-          if State.Vampires (I).Alive and then not State.Vampires (I).Trapped then
-             State.Alive_Vampires := State.Alive_Vampires + 1;
-          end if;
-       end loop;
-
-       if State.Alive_Vampires = 0 then
-          State.Level_Complete := True;
-       end if;
+       Recalc_Alive (State);
+       Check_Level_Complete (State);
     end Update_Vampires;
 
    ---------------------------------------------------------------------------
@@ -437,7 +450,7 @@ package body Engine is
          return;
       end if;
 
-      if State.Game_Over or State.Level_Complete then
+      if Level_Inactive (State) then
          return;
       end if;
 
@@ -446,8 +459,7 @@ package body Engine is
          State.Ticks_Remaining := State.Ticks_Remaining - 1;
          if State.Ticks_Remaining <= 0 then
             --  Time's up — lose a life and restart the level
-            State.Player_Dead := True;
-            State.Death_Timer := 20;
+            Start_Death (State);
          end if;
       end if;
 

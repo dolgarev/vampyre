@@ -11,7 +11,7 @@ package body Test_Helpers is
         (Map             => [others => [others => Space]],
          Player_Row      => Player_Row,
          Player_Col      => Player_Col,
-         Vampires        => [others => (0, 0, False, False)],
+         Vampires        => [others => (Row => 0, Col => 0, Trapped => False)],
          Num_Vampires    => 0,
          Alive_Vampires  => 0,
          Steps           => 0,
@@ -46,7 +46,7 @@ package body Test_Helpers is
       State.Num_Vampires   := Idx;
       State.Alive_Vampires := State.Alive_Vampires + 1;
       State.Vampires (Idx) :=
-        (Row => Row, Col => Col, Alive => True, Trapped => False);
+        (Row => Row, Col => Col, Trapped => False);
       State.Map (Row, Col) := Vampire;
    end Add_Vampire;
 

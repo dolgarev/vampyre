@@ -16,6 +16,9 @@ package Settings is
    --  Duration of one main game loop iteration (milliseconds)
    Game_Tick_Ms : constant := 100;
 
+   --  Number of clock ticks for the player death animation
+   Death_Animation_Ticks : constant := 20;
+
    --  Set to True to enable a per-level time limit; False = no timer
    Timer_Enabled : constant Boolean := False;
 
