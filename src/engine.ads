@@ -40,8 +40,12 @@ package Engine is
       Is_Night         : Boolean;        --  Day/Night cycle tracking
    end record;
 
-   --  Initialise state for a given level (1..Max_Levels)
+   --  Initialise state for a given level (1..Max_Levels) with time-based RNG.
    procedure Init_Level (State : out Game_State; Level : Integer);
+
+   --  Initialise state deterministically for the given seed (0 = time-based).
+   procedure Init_Level
+     (State : out Game_State; Level : Integer; Seed : Integer);
 
    --  Attempt to move the hero by (DR, DC). Handles block pushing.
    --  DR/DC must be in {-1, 0, 1} with exactly one non-zero (4 directions).

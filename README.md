@@ -83,6 +83,7 @@ vampyre/
 │   └── msdos-beast.md
 └── src/
     ├── settings.ads     All game constants (no magic numbers)
+    ├── random.ads/adb   Seeded RNG with unbiased ranged draws
     ├── engine.ads/adb   Game logic: movement, AI, physics
     ├── input.ads/adb    Pure key-to-action mapping
     ├── game_flow.ads/adb Pure level lifecycle and result state machine

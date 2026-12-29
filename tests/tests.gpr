@@ -8,7 +8,8 @@ project Tests is
       "test_tick.adb",
       "test_input.adb",
       "test_game_flow.adb",
-      "test_movement.adb");
+      "test_movement.adb",
+      "test_random.adb");
    for Languages use ("Ada");
 
    package Builder is
@@ -18,6 +19,7 @@ project Tests is
       for Executable ("test_input.adb") use "test_input";
       for Executable ("test_game_flow.adb") use "test_game_flow";
       for Executable ("test_movement.adb") use "test_movement";
+      for Executable ("test_random.adb") use "test_random";
    end Builder;
 
    package Compiler is

@@ -1,10 +1,6 @@
-with Ada.Numerics.Discrete_Random;
+with Random;
 
 package body Engine is
-
-   --  Random number generation for level generation
-   package Rand_Int is new Ada.Numerics.Discrete_Random (Integer);
-   Gen : Rand_Int.Generator;
 
    --  Directions array for 8-directional vampire movement
    type Dir_Offset is record DR, DC : Integer; end record;
@@ -114,6 +110,13 @@ package body Engine is
    --  Init_Level
    ---------------------------------------------------------------------------
    procedure Init_Level (State : out Game_State; Level : Integer) is
+   begin
+      Init_Level (State, Level, 0);
+   end Init_Level;
+
+   procedure Init_Level
+     (State : out Game_State; Level : Integer; Seed : Integer)
+   is
       Num_Vamps  : constant Integer :=
         Settings.Vampires_Start + Level - 1;
       Num_Blocks : constant Integer :=
@@ -122,7 +125,7 @@ package body Engine is
       Placed     : Integer;
       R, C       : Integer;
    begin
-      Rand_Int.Reset (Gen);
+      Random.Reset (Seed);
 
       --  Default-initialise
       State := (Map             => [others => [others => Space]],
@@ -252,8 +255,8 @@ package body Engine is
 
              Placed := 0;
              while Placed < Num_Blocks loop
-                R := (abs (Rand_Int.Random (Gen)) mod (Max_Rows - 4)) + 3;
-                C := (abs (Rand_Int.Random (Gen)) mod (Max_Cols - 4)) + 3;
+                R := Random.Random_Int (3, Max_Rows - 2);
+                C := Random.Random_Int (3, Max_Cols - 2);
                 if State.Map (R, C) = Space then
                    if abs (R - State.Player_Row) > 1 or else
                       abs (C - State.Player_Col) > 1
