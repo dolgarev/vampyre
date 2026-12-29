@@ -20,8 +20,8 @@ package Game_Flow is
       Phase         : Flow_Phase := Quit;
    end record;
 
-   --  Start a new game at the selected level (clamped to 1 .. Max_Levels)
-   --  with fresh lives and a freshly generated level layout.
+   --  Start a new game at the selected level (1 .. Max_Levels; an invalid
+   --  level falls back to 1) with fresh lives and a freshly generated layout.
    procedure Start_Game (Flow : out Flow_State; Level : Integer);
 
    --  Handle one action during play. Movement actions move and advance the

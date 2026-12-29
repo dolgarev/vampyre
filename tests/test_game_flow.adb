@@ -49,6 +49,39 @@ procedure Test_Game_Flow is
          "starting another game uses starting lives");
    end Test_Start_Game;
 
+   procedure Test_Start_Level_Fallbacks is
+      Flow : Game_Flow.Flow_State;
+   begin
+      Game_Flow.Start_Game (Flow, 0);
+      Test_Support.Assert
+        (Flow.Phase = Game_Flow.Playing
+         and then Flow.Current_Level = 1
+         and then Flow.State.Level = 1
+         and then Flow.State.Lives = Settings.Start_Lives,
+         "level zero falls back to level 1 with fresh lives");
+
+      Game_Flow.Start_Game (Flow, -4);
+      Test_Support.Assert
+        (Flow.Phase = Game_Flow.Playing
+         and then Flow.Current_Level = 1
+         and then Flow.State.Level = 1,
+         "negative level falls back to level 1");
+
+      Game_Flow.Start_Game (Flow, Settings.Max_Levels + 1);
+      Test_Support.Assert
+        (Flow.Phase = Game_Flow.Playing
+         and then Flow.Current_Level = 1
+         and then Flow.State.Level = 1,
+         "level above maximum falls back to level 1");
+
+      Game_Flow.Start_Game (Flow, Settings.Max_Levels);
+      Test_Support.Assert
+        (Flow.Phase = Game_Flow.Playing
+         and then Flow.Current_Level = Settings.Max_Levels
+         and then Flow.State.Level = Settings.Max_Levels,
+         "maximum level is accepted");
+   end Test_Start_Level_Fallbacks;
+
    procedure Test_Movement_And_Quit is
       Flow  : Game_Flow.Flow_State;
       State : Game_State := Empty_State (10, 10);
@@ -158,7 +191,150 @@ procedure Test_Game_Flow is
       Test_Support.Assert
         (Flow.Initial_State.Level = 4 and then Flow.Initial_State.Lives = 2,
          "restart refreshes the initial snapshot");
+
+      Flow.State.Player_Dead := True;
+      Flow.State.Death_Timer := 1;
+      Flow.State.Steps := 77;
+
+      Game_Flow.Handle_Play_Action (Flow, Input.Restart_Level);
+
+      Test_Support.Assert
+        (not Flow.State.Player_Dead
+         and then Flow.State.Death_Timer = 0
+         and then Flow.State.Lives = 2
+         and then Flow.State.Steps = 0,
+         "restart skips the clock tick and keeps lives during death");
+      Test_Support.Assert
+        (Flow.State = Flow.Initial_State,
+         "restart stores the freshly initialised state as snapshot");
    end Test_Restart_Level;
+
+   procedure Test_Ignored_Actions is
+      Flow  : Game_Flow.Flow_State;
+      State : Game_State := Empty_State (10, 10);
+   begin
+      State.Lives := 2;
+      State.Steps := 7;
+      Install_State (Flow, State, 3);
+
+      Game_Flow.Handle_Result_Action (Flow, Input.Restart);
+      Game_Flow.Handle_Result_Action (Flow, Input.Quit_Game);
+
+      Test_Support.Assert
+        (Flow.Phase = Game_Flow.Playing
+         and then Flow.Current_Level = 3
+         and then Flow.State.Steps = 7
+         and then Flow.State.Lives = 2,
+         "result actions are ignored while playing");
+
+      Flow.Phase := Game_Flow.Showing_Level_Complete;
+      Flow.State.Player_Dead := True;
+      Flow.State.Death_Timer := 3;
+
+      Game_Flow.Handle_Play_Action (Flow, Input.Move_Down);
+      Game_Flow.Handle_Play_Action (Flow, Input.Restart_Level);
+      Game_Flow.Handle_Play_Action (Flow, Input.Game_Quit);
+
+      Test_Support.Assert
+        (Flow.Phase = Game_Flow.Showing_Level_Complete
+         and then Flow.State.Player_Row = 10
+         and then Flow.State.Player_Col = 10
+         and then Flow.State.Death_Timer = 3
+         and then Flow.State.Steps = 7
+         and then Flow.State.Lives = 2,
+         "play actions are ignored on result screens");
+
+      Game_Flow.Tick (Flow);
+      Test_Support.Assert
+        (Flow.Phase = Game_Flow.Showing_Level_Complete
+         and then Flow.State.Player_Dead
+         and then Flow.State.Death_Timer = 3
+         and then Flow.State.Steps = 7,
+         "tick is ignored on result screens");
+
+      Flow.Phase := Game_Flow.Quit;
+
+      Game_Flow.Handle_Play_Action (Flow, Input.Restart_Level);
+      Game_Flow.Handle_Result_Action (Flow, Input.Restart);
+      Game_Flow.Tick (Flow);
+
+      Test_Support.Assert
+        (Flow.Phase = Game_Flow.Quit
+         and then Flow.State.Player_Dead
+         and then Flow.State.Death_Timer = 3
+         and then Flow.State.Steps = 7,
+         "actions and ticks are ignored after quit");
+   end Test_Ignored_Actions;
+
+   procedure Test_Result_Keys is
+      Flow  : Game_Flow.Flow_State;
+      State : Game_State;
+
+      procedure Send_Result_Key (Ch : Character) is
+      begin
+         Game_Flow.Handle_Result_Action
+           (Flow, Input.Map_Result_Action (Input.Char_Event (Ch)));
+      end Send_Result_Key;
+   begin
+      State := Empty_State (10, 10);
+      State.Lives := 2;
+      Install_State (Flow, State, 4);
+      Flow.State.Level_Complete := True;
+      Game_Flow.Tick (Flow);
+
+      Test_Support.Assert
+        (Flow.Phase = Game_Flow.Showing_Level_Complete,
+         "completed level waits on the result screen");
+      Send_Result_Key ('x');
+      Test_Support.Assert
+        (Flow.Phase = Game_Flow.Showing_Level_Complete,
+         "unrelated key waits on the level complete screen");
+      Send_Result_Key ('R');
+      Test_Support.Assert
+        (Flow.Phase = Game_Flow.Playing
+         and then Flow.Current_Level = 5
+         and then Flow.State.Lives = 2,
+         "R advances from level complete while keeping lives");
+
+      State := Empty_State (10, 10);
+      State.Lives := 1;
+      Install_State (Flow, State, 2);
+      Flow.State.Player_Dead := True;
+      Flow.State.Death_Timer := 1;
+      Game_Flow.Handle_Play_Action (Flow, Input.No_Action);
+
+      Test_Support.Assert
+        (Flow.Phase = Game_Flow.Showing_Game_Over,
+         "game over waits on the result screen");
+      Send_Result_Key ('x');
+      Test_Support.Assert
+        (Flow.Phase = Game_Flow.Showing_Game_Over,
+         "unrelated key waits on the game over screen");
+      Send_Result_Key ('Q');
+      Test_Support.Assert
+        (Flow.Phase = Game_Flow.Quit,
+         "Q quits from the game over screen");
+
+      State := Empty_State (10, 10);
+      State.Lives := 2;
+      Install_State (Flow, State, Settings.Max_Levels);
+      Flow.State.Level_Complete := True;
+      Game_Flow.Tick (Flow);
+
+      Test_Support.Assert
+        (Flow.Phase = Game_Flow.Showing_Victory,
+         "final level waits on the victory screen");
+      Send_Result_Key ('x');
+      Test_Support.Assert
+        (Flow.Phase = Game_Flow.Showing_Victory,
+         "unrelated key waits on the victory screen");
+      Send_Result_Key ('r');
+      Test_Support.Assert
+        (Flow.Phase = Game_Flow.Playing
+         and then Flow.Current_Level = 1
+         and then Flow.State.Lives = Settings.Start_Lives,
+         "r starts a new game from the victory screen");
+   end Test_Result_Keys;
 
    procedure Test_Level_Complete_And_Victory is
       Flow  : Game_Flow.Flow_State;
@@ -228,9 +404,12 @@ begin
    Test_Support.Start;
 
    Test_Start_Game;
+   Test_Start_Level_Fallbacks;
    Test_Movement_And_Quit;
    Test_Death_Reset_And_Game_Over;
    Test_Restart_Level;
+   Test_Ignored_Actions;
+   Test_Result_Keys;
    Test_Level_Complete_And_Victory;
 
    Test_Support.Finish ("game flow");

@@ -69,6 +69,23 @@ procedure Test_Input is
          "unrelated game keys map to no action");
    end Test_Game_Actions;
 
+   procedure Test_Non_Character_Events is
+   begin
+      Test_Support.Assert
+        (Map_Game_Action ((Kind => Character_Key, Ch => ASCII.NUL)) = No_Action,
+         "NUL character is not a game action");
+      Test_Support.Assert
+        (Map_Game_Action ((Kind => Other_Key, Ch => 'r')) = No_Action
+         and then Map_Game_Action ((Kind => Key_None, Ch => 'q')) = No_Action,
+         "game mapping ignores character data for non-character events");
+      Test_Support.Assert
+        (Map_Result_Action ((Kind => Other_Key, Ch => 'r')) = Wait
+         and then Map_Result_Action ((Kind => Key_None, Ch => 'q')) = Wait
+         and then Map_Result_Action
+           ((Kind => Character_Key, Ch => ASCII.NUL)) = Wait,
+         "result mapping ignores character data for non-character events");
+   end Test_Non_Character_Events;
+
    procedure Test_Result_Actions is
    begin
       Test_Support.Assert
@@ -93,6 +110,7 @@ begin
    Test_Events;
    Test_Key_From_Code;
    Test_Game_Actions;
+   Test_Non_Character_Events;
    Test_Result_Actions;
 
    Test_Support.Finish ("input");
