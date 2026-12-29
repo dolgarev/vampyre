@@ -10,7 +10,8 @@ project Tests is
       "test_game_flow.adb",
       "test_movement.adb",
       "test_random.adb",
-      "test_level_init.adb");
+      "test_level_init.adb",
+      "test_formatting.adb");
    for Languages use ("Ada");
 
    package Builder is
@@ -22,6 +23,7 @@ project Tests is
       for Executable ("test_movement.adb") use "test_movement";
       for Executable ("test_random.adb") use "test_random";
       for Executable ("test_level_init.adb") use "test_level_init";
+      for Executable ("test_formatting.adb") use "test_formatting";
    end Builder;
 
    package Compiler is

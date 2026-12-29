@@ -1,5 +1,4 @@
-with Ada.Strings.Fixed;
-with Ada.Strings;
+with Formatting;
 with Settings;
 with Terminal_Interface.Curses; use Terminal_Interface.Curses;
 
@@ -46,25 +45,6 @@ package body Renderer is
       --          Max_Cols columns
       L_Off : Line_Position;
       C_Off : Column_Position;
-
-      Ticks_Per_Sec : constant Integer := 1000 / Settings.Game_Tick_Ms;
-      Seconds_Left  : constant Integer :=
-        State.Ticks_Remaining / Ticks_Per_Sec;
-
-
-
-      --  Right-justify Val in a field of Width characters with zero padding
-      function Pad_Zero (Val : Integer; Width : Positive := 2) return String is
-         use Ada.Strings.Fixed;
-         use Ada.Strings;
-         S : constant String := Trim (Val'Image, Both);
-      begin
-         if S'Length < Width then
-            return [1 .. Width - S'Length => '0'] & S;
-         else
-            return S;
-         end if;
-      end Pad_Zero;
 
    begin
       Get_Size (Win, L, C);
@@ -130,17 +110,7 @@ package body Renderer is
 
       --  --- Status bar (row directly below the map) ---
       declare
-         Time_Part : constant String :=
-           (if Settings.Timer_Enabled
-            then "  TIME: " & Pad_Zero (Seconds_Left, 4) & "s"
-            else "");
-         Bar : constant String :=
-           " [" & (if State.Is_Night then "N" else "D") & "]" &
-           " LEVEL: " & Pad_Zero (State.Level, 2) &
-           "  STEPS: " & Pad_Zero (State.Steps, 5) &
-           Time_Part &
-           "  LIVES: " & Pad_Zero (State.Lives, 2) &
-           "  TRAPPED: " & Pad_Zero (State.Num_Vampires - State.Alive_Vampires, 2) & " ";
+         Bar : constant String := Formatting.Status_Bar (State);
          Bar_Len : constant Integer := Integer'Min (Bar'Length, Max_Cols);
          Pad_Len : constant Integer := (Max_Cols - Bar_Len) / 2;
          S       : String (1 .. Max_Cols) := [others => ' '];
@@ -314,17 +284,9 @@ package body Renderer is
 
          --  Display current selection with highlight
          Set_Character_Attributes (Win, Color => Color_Pair (8));  --  Highlighted
-         declare
-            Level_Image : constant String := Integer'Image (Current_Selection);
-            Level_Str   : String (1 .. 2);
-         begin
-            if Current_Selection < 10 then
-               Level_Str := "0" & Level_Image (Level_Image'Last);
-            else
-               Level_Str := Level_Image (Level_Image'Last - 1 .. Level_Image'Last);
-            end if;
-            Center_Text (Win, Row + 4, "> Level " & Level_Str & " <");
-         end;
+         Center_Text
+           (Win, Row + 4,
+            "> Level " & Formatting.Pad_Zero (Current_Selection, 2) & " <");
 
          Set_Character_Attributes (Win, Color => Color_Pair (5));
          Center_Text (Win, Row + 6, "UP/DOWN - select   ENTER/SPACE - confirm   Q - quit");

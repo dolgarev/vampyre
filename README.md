@@ -86,6 +86,7 @@ vampyre/
     ├── random.ads/adb   Seeded RNG with unbiased ranged draws
     ├── engine.ads/adb   Game logic: movement, AI, physics
     ├── input.ads/adb    Pure key-to-action mapping
+    ├── formatting.ads/adb Pure status bar and timer formatting
     ├── game_flow.ads/adb Pure level lifecycle and result state machine
     ├── renderer.ads/adb ncurses rendering
     ├── application.ads/adb ncurses game loop wiring input, flow and renderer
