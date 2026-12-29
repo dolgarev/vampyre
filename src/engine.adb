@@ -9,6 +9,10 @@ package body Engine is
       ( 0, -1),          ( 0, 1),
       ( 1, -1), ( 1, 0), ( 1, 1)];
 
+   --  Orthogonal directions for reachability checks.
+   Dirs_4 : constant array (1 .. 4) of Dir_Offset :=
+     [(-1, 0), (1, 0), (0, -1), (0, 1)];
+
    --  A walkable cell is inside the map and free for a moving vampire.
    function Is_Walkable
      (State : Game_State; Row, Col : Integer) return Boolean
@@ -107,6 +111,190 @@ package body Engine is
    end Push_Chain;
 
    ---------------------------------------------------------------------------
+   --  Init_Level helpers
+   ---------------------------------------------------------------------------
+   procedure Draw_Border (State : in out Game_State) is
+   begin
+      for R in 1 .. Max_Rows loop
+         State.Map (R, 1)        := Wall;
+         State.Map (R, Max_Cols) := Wall;
+      end loop;
+      for C in 1 .. Max_Cols loop
+         State.Map (1, C)        := Wall;
+         State.Map (Max_Rows, C) := Wall;
+      end loop;
+   end Draw_Border;
+
+   procedure Place_Player (State : in out Game_State) is
+   begin
+      State.Map (State.Player_Row, State.Player_Col) := Player;
+   end Place_Player;
+
+   procedure Place_Vampires (State : in out Game_State) is
+      type Corner_Range is range 1 .. 4;
+      Corner_Origin : constant array (Corner_Range) of Dir_Offset :=
+        [(2, 2), (2, Max_Cols - 1), (Max_Rows - 1, 2),
+         (Max_Rows - 1, Max_Cols - 1)];
+      Corner_Sign  : constant array (Corner_Range) of Dir_Offset :=
+        [(1, 1), (1, -1), (-1, 1), (-1, -1)];
+   begin
+      --  Place vampires in concentric rings from corners, avoiding overlaps
+      for I in 1 .. State.Num_Vampires loop
+         declare
+            Idx  : constant Corner_Range :=
+              Corner_Range (((I - 1) mod 4) + 1);
+            Ring : constant Integer := (I - 1) / 4;
+            VR   : Integer :=
+              Corner_Origin (Idx).DR
+              + Ring * 2 * Corner_Sign (Idx).DR;
+            VC   : Integer :=
+              Corner_Origin (Idx).DC
+              + Ring * 2 * Corner_Sign (Idx).DC;
+         begin
+            --  Clamp to valid inner area
+            VR := Integer'Max (2, Integer'Min (VR, Max_Rows - 1));
+            VC := Integer'Max (2, Integer'Min (VC, Max_Cols - 1));
+
+            --  If occupied, scan forward to nearest free cell
+            while State.Map (VR, VC) /= Space loop
+               VC := VC + 1;
+               if VC > Max_Cols - 1 then
+                  VC := 2;
+                  VR := VR + 1;
+                  if VR > Max_Rows - 1 then
+                     VR := 2;
+                  end if;
+               end if;
+            end loop;
+
+            State.Vampires (I) :=
+              (Row => VR, Col => VC, Trapped => False);
+            State.Map (VR, VC) := Vampire;
+         end;
+      end loop;
+   end Place_Vampires;
+
+   function All_Vampires_Reachable (State : Game_State) return Boolean is
+      type Cell is record R, C : Integer; end record;
+      Stack           : array (1 .. Max_Rows * Max_Cols) of Cell;
+      SP              : Integer := 1;
+      Vis             : array (1 .. Max_Rows, 1 .. Max_Cols) of Boolean :=
+        [others => [others => False]];
+      CR, CC, NR, NC  : Integer;
+   begin
+      Stack (1) := (State.Player_Row, State.Player_Col);
+      Vis (State.Player_Row, State.Player_Col) := True;
+
+      while SP > 0 loop
+         CR := Stack (SP).R;
+         CC := Stack (SP).C;
+         SP := SP - 1;
+
+         for D of Dirs_4 loop
+            NR := CR + D.DR;
+            NC := CC + D.DC;
+            if NR in 1 .. Max_Rows and then NC in 1 .. Max_Cols
+              and then not Vis (NR, NC)
+              and then State.Map (NR, NC) /= Wall
+              and then State.Map (NR, NC) /= Block
+            then
+               Vis (NR, NC) := True;
+               SP := SP + 1;
+               Stack (SP) := (NR, NC);
+            end if;
+         end loop;
+      end loop;
+
+      for I in 1 .. State.Num_Vampires loop
+         if not Vis (State.Vampires (I).Row, State.Vampires (I).Col) then
+            return False;
+         end if;
+      end loop;
+      return True;
+   end All_Vampires_Reachable;
+
+   procedure Clear_Blocks (State : in out Game_State) is
+   begin
+      for R in 2 .. Max_Rows - 1 loop
+         for C in 2 .. Max_Cols - 1 loop
+            if State.Map (R, C) = Block then
+               State.Map (R, C) := Space;
+            end if;
+         end loop;
+      end loop;
+   end Clear_Blocks;
+
+   procedure Place_Random_Blocks
+     (State : in out Game_State; Num_Blocks : Integer)
+   is
+      Placed : Integer := 0;
+      R, C   : Integer;
+   begin
+      while Placed < Num_Blocks loop
+         R := Random.Random_Int (3, Max_Rows - 2);
+         C := Random.Random_Int (3, Max_Cols - 2);
+         if State.Map (R, C) = Space
+           and then (abs (R - State.Player_Row) > 1
+                     or else abs (C - State.Player_Col) > 1)
+         then
+            State.Map (R, C) := Block;
+            Placed := Placed + 1;
+         end if;
+      end loop;
+   end Place_Random_Blocks;
+
+   --  Deterministic last resort after random retries are exhausted. Blocks
+   --  are placed one by one only on cells that keep every vampire reachable
+   --  from the player, so the level invariant is preserved by construction.
+   procedure Place_Blocks_Safely
+     (State : in out Game_State; Num_Blocks : Integer)
+   is
+      Placed : Integer := 0;
+   begin
+      for R in 3 .. Max_Rows - 2 loop
+         exit when Placed = Num_Blocks;
+         for C in 3 .. Max_Cols - 2 loop
+            exit when Placed = Num_Blocks;
+            if State.Map (R, C) = Space
+              and then (abs (R - State.Player_Row) > 1
+                        or else abs (C - State.Player_Col) > 1)
+            then
+               State.Map (R, C) := Block;
+               if All_Vampires_Reachable (State) then
+                  Placed := Placed + 1;
+               else
+                  State.Map (R, C) := Space;
+               end if;
+            end if;
+         end loop;
+      end loop;
+
+      if Placed < Num_Blocks then
+         raise Program_Error with
+           "Scatter_Blocks: cannot place blocks without isolating vampires";
+      end if;
+   end Place_Blocks_Safely;
+
+   procedure Scatter_Blocks
+     (State : in out Game_State; Num_Blocks : Integer)
+   is
+      Max_Retries : constant Integer := 20;
+   begin
+      for Attempt in 1 .. Max_Retries loop
+         Clear_Blocks (State);
+         Place_Random_Blocks (State, Num_Blocks);
+         if All_Vampires_Reachable (State) then
+            return;
+         end if;
+      end loop;
+
+      --  Random attempts failed: rebuild deterministically while checking
+      --  the reachability invariant after every block placement.
+      Clear_Blocks (State);
+      Place_Blocks_Safely (State, Num_Blocks);
+   end Scatter_Blocks;
+
+   ---------------------------------------------------------------------------
    --  Init_Level
    ---------------------------------------------------------------------------
    procedure Init_Level (State : out Game_State; Level : Integer) is
@@ -121,9 +309,6 @@ package body Engine is
         Settings.Vampires_Start + Level - 1;
       Num_Blocks : constant Integer :=
         Settings.Blocks_Start - (Level - 1) * Settings.Blocks_Step;
-
-      Placed     : Integer;
-      R, C       : Integer;
    begin
       Random.Reset (Seed);
 
@@ -147,129 +332,10 @@ package body Engine is
                 Level_Complete  => False,
                 Is_Night        => False);
 
-      --  Draw border walls
-      for R2 in 1 .. Max_Rows loop
-         State.Map (R2, 1)        := Wall;
-         State.Map (R2, Max_Cols) := Wall;
-      end loop;
-      for C2 in 1 .. Max_Cols loop
-         State.Map (1, C2)        := Wall;
-         State.Map (Max_Rows, C2) := Wall;
-      end loop;
-
-      --  Place player
-      State.Map (State.Player_Row, State.Player_Col) := Player;
-
-      --  Place vampires in concentric rings from corners, avoiding overlaps
-      declare
-         type Corner_Range is range 1 .. 4;
-         Corner_Origin : constant array (Corner_Range) of Dir_Offset :=
-           [(2, 2), (2, Max_Cols - 1), (Max_Rows - 1, 2),
-            (Max_Rows - 1, Max_Cols - 1)];
-         Corner_Sign  : constant array (Corner_Range) of Dir_Offset :=
-           [(1, 1), (1, -1), (-1, 1), (-1, -1)];
-      begin
-         for I in 1 .. Num_Vamps loop
-            declare
-               Idx   : constant Corner_Range := Corner_Range (((I - 1) mod 4) + 1);
-               Ring  : constant Integer := (I - 1) / 4;
-               VR    : Integer := Corner_Origin (Idx).DR + Ring * 2 * Corner_Sign (Idx).DR;
-               VC    : Integer := Corner_Origin (Idx).DC + Ring * 2 * Corner_Sign (Idx).DC;
-            begin
-               --  Clamp to valid inner area
-               VR := Integer'Max (2, Integer'Min (VR, Max_Rows - 1));
-               VC := Integer'Max (2, Integer'Min (VC, Max_Cols - 1));
-
-               --  If occupied, scan forward to nearest free cell
-               while State.Map (VR, VC) /= Space loop
-                  VC := VC + 1;
-                  if VC > Max_Cols - 1 then
-                     VC := 2;
-                     VR := VR + 1;
-                     if VR > Max_Rows - 1 then
-                        VR := 2;
-                     end if;
-                  end if;
-               end loop;
-
-               State.Vampires (I) := (Row => VR, Col => VC, Trapped => False);
-               State.Map (VR, VC) := Vampire;
-            end;
-         end loop;
-      end;
-
-       --  Scatter blocks randomly; retry if layout blocks all paths to vampires
-       declare
-          Max_Retries : constant Integer := 20;
-
-          function All_Vampires_Reachable return Boolean is
-             Dirs_4 : constant array (1 .. 4) of Dir_Offset :=
-               [(-1, 0), (1, 0), (0, -1), (0, 1)];
-             type Cell is record R, C : Integer; end record;
-             Stack : array (1 .. Max_Rows * Max_Cols) of Cell;
-             SP    : Integer;
-             Vis   : array (1 .. Max_Rows, 1 .. Max_Cols) of Boolean;
-             CR, CC, NVR, NVC : Integer;
-          begin
-             Vis := [others => [others => False]];
-             SP := 1;
-             Stack (1) := (State.Player_Row, State.Player_Col);
-             Vis (State.Player_Row, State.Player_Col) := True;
-
-             while SP > 0 loop
-                CR := Stack (SP).R;
-                CC := Stack (SP).C;
-                SP := SP - 1;
-
-                for D of Dirs_4 loop
-                   NVR := CR + D.DR;
-                   NVC := CC + D.DC;
-                   if NVR in 1 .. Max_Rows and then NVC in 1 .. Max_Cols
-                      and then not Vis (NVR, NVC)
-                      and then State.Map (NVR, NVC) /= Wall
-                      and then State.Map (NVR, NVC) /= Block
-                   then
-                      Vis (NVR, NVC) := True;
-                      SP := SP + 1;
-                      Stack (SP) := (NVR, NVC);
-                   end if;
-                end loop;
-             end loop;
-
-             for I in 1 .. Num_Vamps loop
-                if not Vis (State.Vampires (I).Row, State.Vampires (I).Col) then
-                   return False;
-                end if;
-             end loop;
-             return True;
-          end All_Vampires_Reachable;
-       begin
-          for Attempt in 1 .. Max_Retries loop
-             for R2 in 2 .. Max_Rows - 1 loop
-                for C2 in 2 .. Max_Cols - 1 loop
-                   if State.Map (R2, C2) = Block then
-                      State.Map (R2, C2) := Space;
-                   end if;
-                end loop;
-             end loop;
-
-             Placed := 0;
-             while Placed < Num_Blocks loop
-                R := Random.Random_Int (3, Max_Rows - 2);
-                C := Random.Random_Int (3, Max_Cols - 2);
-                if State.Map (R, C) = Space then
-                   if abs (R - State.Player_Row) > 1 or else
-                      abs (C - State.Player_Col) > 1
-                   then
-                      State.Map (R, C) := Block;
-                      Placed := Placed + 1;
-                   end if;
-                end if;
-             end loop;
-
-             exit when All_Vampires_Reachable;
-          end loop;
-       end;
+      Draw_Border (State);
+      Place_Player (State);
+      Place_Vampires (State);
+      Scatter_Blocks (State, Num_Blocks);
    end Init_Level;
 
    ---------------------------------------------------------------------------
