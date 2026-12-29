@@ -270,167 +270,202 @@ package body Engine is
    end Init_Level;
 
    ---------------------------------------------------------------------------
+   --  Move_Player helpers
+   ---------------------------------------------------------------------------
+   function Current_Vampire_Speed (State : Game_State) return Integer is
+     (if State.Is_Night
+      then Settings.Vampire_Speed_Night
+      else Settings.Vampire_Speed_Day);
+
+   procedure Advance_Player
+     (State : in out Game_State; Row, Col : Integer)
+   is
+   begin
+      State.Map (State.Player_Row, State.Player_Col) := Space;
+      State.Player_Row := Row;
+      State.Player_Col := Col;
+      State.Map (Row, Col) := Player;
+      State.Steps := State.Steps + 1;
+      State.Vampire_Ticker := State.Vampire_Ticker + 1;
+      State.Is_Night := (State.Steps / Settings.Cycle_Length) mod 2 = 1;
+
+      if State.Vampire_Ticker >= Current_Vampire_Speed (State) then
+         State.Vampire_Ticker := 0;
+         Update_Vampires (State);
+      end if;
+   end Advance_Player;
+
+   ---------------------------------------------------------------------------
    --  Move_Player
    ---------------------------------------------------------------------------
-    procedure Move_Player (State : in out Game_State; DR, DC : Integer) is
-       NR : constant Integer := State.Player_Row + DR;
-       NC : constant Integer := State.Player_Col + DC;
+   procedure Move_Player (State : in out Game_State; DR, DC : Integer) is
+      NR : constant Integer := State.Player_Row + DR;
+      NC : constant Integer := State.Player_Col + DC;
+   begin
+      if Game_Paused (State) then
+         return;
+      end if;
 
-       procedure Advance_Player is
-       begin
-          State.Map (State.Player_Row, State.Player_Col) := Space;
-          State.Player_Row := NR;
-          State.Player_Col := NC;
-          State.Map (NR, NC) := Player;
-          State.Steps := State.Steps + 1;
-          State.Vampire_Ticker := State.Vampire_Ticker + 1;
+      if NR not in 1 .. Max_Rows or else NC not in 1 .. Max_Cols then
+         return;
+      end if;
 
-          State.Is_Night := (State.Steps / Settings.Cycle_Length) mod 2 = 1;
+      case State.Map (NR, NC) is
+         when Wall =>
+            null;  --  cannot enter wall
 
-          declare
-             Cur_Speed : constant Integer :=
-               (if State.Is_Night then Settings.Vampire_Speed_Night
-                else Settings.Vampire_Speed_Day);
-          begin
-             if State.Vampire_Ticker >= Cur_Speed then
-                State.Vampire_Ticker := 0;
-                Update_Vampires (State);
-             end if;
-          end;
-       end Advance_Player;
+         when Block =>
+            if Push_Chain (State, NR, NC, DR, DC) then
+               Advance_Player (State, NR, NC);
+            end if;
 
-    begin
-       if Game_Paused (State) then
-          return;
-       end if;
+         when Space =>
+            Advance_Player (State, NR, NC);
 
-       if NR not in 1 .. Max_Rows or else NC not in 1 .. Max_Cols then
-          return;
-       end if;
+         when Vampire =>
+            Start_Death (State);
 
-       case State.Map (NR, NC) is
-          when Wall =>
-             null;  --  cannot enter wall
+         when Player =>
+            null;  --  should never happen
+      end case;
 
-          when Block =>
-             if Push_Chain (State, NR, NC, DR, DC) then
-                Advance_Player;
-             end if;
+      Check_Level_Complete (State);
+   end Move_Player;
 
-          when Space =>
-             Advance_Player;
+   ---------------------------------------------------------------------------
+   --  Update_Vampires helpers
+   ---------------------------------------------------------------------------
+   type Move_Target is record
+      Should_Move : Boolean;
+      Row, Col    : Integer;
+   end record;
 
-          when Vampire =>
-             Start_Death (State);
+   type Target_Array is
+     array (1 .. Settings.Max_Vampires) of Move_Target;
 
-          when Player =>
-             null;  --  should never happen
-       end case;
+   No_Move : constant Move_Target :=
+     (Should_Move => False, Row => 0, Col => 0);
 
-       Check_Level_Complete (State);
-    end Move_Player;
+   --  Chebyshev-minimising step toward the player from (VR, VC).
+   --  Ties are resolved in Dirs_8 iteration order.
+   function Best_Step
+     (State : Game_State; VR, VC : Integer) return Dir_Offset
+   is
+      Best      : Dir_Offset := (0, 0);
+      Best_Dist : Integer := Integer'Last;
+      Dist      : Integer;
+      NR, NC    : Integer;
+   begin
+      for D of Dirs_8 loop
+         NR := VR + D.DR;
+         NC := VC + D.DC;
+         if Is_Walkable (State, NR, NC) then
+            Dist := Integer'Max
+              (abs (NR - State.Player_Row),
+               abs (NC - State.Player_Col));
+            if Dist < Best_Dist then
+               Best_Dist := Dist;
+               Best      := D;
+            end if;
+         end if;
+      end loop;
+      return Best;
+   end Best_Step;
+
+   procedure Move_Vampire_To
+     (State : in out Game_State; I, Row, Col : Integer)
+   is
+      VR : Integer renames State.Vampires (I).Row;
+      VC : Integer renames State.Vampires (I).Col;
+   begin
+      State.Map (VR, VC) := Space;
+      VR := Row;
+      VC := Col;
+      State.Map (Row, Col) := Vampire;
+   end Move_Vampire_To;
+
+   --  First pass: evaluate traps and choose a target cell for one vampire.
+   procedure Plan_Vampire_Move
+     (State  : in out Game_State;
+      I      : Integer;
+      Target : out Move_Target)
+   is
+      VR : constant Integer := State.Vampires (I).Row;
+      VC : constant Integer := State.Vampires (I).Col;
+   begin
+      if Is_Trapped (State, VR, VC) then
+         State.Vampires (I).Trapped := True;
+         Target := No_Move;
+         return;
+      end if;
+
+      State.Vampires (I).Trapped := False;
+      declare
+         Step : constant Dir_Offset := Best_Step (State, VR, VC);
+      begin
+         if Step.DR = 0 and then Step.DC = 0 then
+            Target := No_Move;
+         else
+            Target :=
+              (Should_Move => True,
+               Row         => VR + Step.DR,
+               Col         => VC + Step.DC);
+         end if;
+      end;
+   end Plan_Vampire_Move;
+
+   --  Second pass: apply one vampire move against the current map.
+   procedure Apply_Vampire_Move
+     (State : in out Game_State; I : Integer; Target : Move_Target)
+   is
+   begin
+      if not Target.Should_Move then
+         return;
+      end if;
+
+      case State.Map (Target.Row, Target.Col) is
+         when Space =>
+            Move_Vampire_To (State, I, Target.Row, Target.Col);
+            if Is_Trapped
+              (State, State.Vampires (I).Row, State.Vampires (I).Col)
+            then
+               State.Vampires (I).Trapped := True;
+            end if;
+
+         when Player =>
+            Move_Vampire_To (State, I, Target.Row, Target.Col);
+            Start_Death (State);
+
+         when others =>
+            null;  --  target no longer free
+      end case;
+   end Apply_Vampire_Move;
 
    ---------------------------------------------------------------------------
    --  Update_Vampires
    ---------------------------------------------------------------------------
-    procedure Update_Vampires (State : in out Game_State) is
+   procedure Update_Vampires (State : in out Game_State) is
+      Targets : Target_Array;
+   begin
+      if Game_Paused (State) then
+         return;
+      end if;
 
-       --  Chebyshev-minimising step toward (PR, PC) from (VR, VC)
-       function Best_Step (VR, VC : Integer) return Dir_Offset is
-          Best      : Dir_Offset := (0, 0);
-          Best_Dist : Integer := Integer'Last;
-          Dist      : Integer;
-          NR, NC    : Integer;
-       begin
-          for D of Dirs_8 loop
-             NR := VR + D.DR;
-             NC := VC + D.DC;
-             if Is_Walkable (State, NR, NC) then
-                Dist := Integer'Max
-                  (abs (NR - State.Player_Row),
-                   abs (NC - State.Player_Col));
-                if Dist < Best_Dist then
-                   Best_Dist := Dist;
-                   Best      := D;
-                end if;
-             end if;
-          end loop;
-          return Best;
-       end Best_Step;
+      --  Pass 1: plan every move against the same starting map.
+      for I in 1 .. State.Num_Vampires loop
+         Plan_Vampire_Move (State, I, Targets (I));
+      end loop;
 
-       type Move_Target is record
-          Should_Move : Boolean;
-          Row, Col    : Integer;
-       end record;
-       Targets : array (1 .. Settings.Max_Vampires) of Move_Target;
+      --  Pass 2: apply moves sequentially in vampire index order.
+      --  A vampire that reaches a shared cell first claims it; later
+      --  vampires see the updated map and stay put if the cell is gone.
+      for I in 1 .. State.Num_Vampires loop
+         Apply_Vampire_Move (State, I, Targets (I));
+      end loop;
 
-       NR, NC : Integer;
-    begin
-       if Game_Paused (State) then
-          return;
-       end if;
-
-       --  Pass 1: evaluate traps and compute movement targets
-       for I in 1 .. State.Num_Vampires loop
-          declare
-             VR : constant Integer := State.Vampires (I).Row;
-             VC : constant Integer := State.Vampires (I).Col;
-          begin
-             if Is_Trapped (State, VR, VC) then
-                State.Vampires (I).Trapped := True;
-                Targets (I) := (Should_Move => False, Row => 0, Col => 0);
-             else
-                State.Vampires (I).Trapped := False;
-                declare
-                   Step : constant Dir_Offset := Best_Step (VR, VC);
-                begin
-                   if Step.DR /= 0 or else Step.DC /= 0 then
-                      Targets (I) := (Should_Move => True,
-                                      Row => VR + Step.DR,
-                                      Col => VC + Step.DC);
-                   else
-                      Targets (I) :=
-                        (Should_Move => False, Row => 0, Col => 0);
-                   end if;
-                end;
-             end if;
-          end;
-       end loop;
-
-       --  Pass 2: apply all moves
-       for I in 1 .. State.Num_Vampires loop
-          if Targets (I).Should_Move then
-             declare
-                VR : Integer renames State.Vampires (I).Row;
-                VC : Integer renames State.Vampires (I).Col;
-             begin
-                NR := Targets (I).Row;
-                NC := Targets (I).Col;
-
-                if State.Map (NR, NC) = Space then
-                   State.Map (VR, VC) := Space;
-                   VR := NR;
-                   VC := NC;
-                   State.Map (NR, NC) := Vampire;
-
-                   if Is_Trapped (State, VR, VC) then
-                      State.Vampires (I).Trapped := True;
-                   end if;
-
-                elsif State.Map (NR, NC) = Player then
-                   State.Map (VR, VC) := Space;
-                   VR := NR;
-                   VC := NC;
-                   State.Map (NR, NC) := Vampire;
-                   Start_Death (State);
-                end if;
-             end;
-          end if;
-       end loop;
-
-       Recalc_Alive (State);
-       Check_Level_Complete (State);
-    end Update_Vampires;
+      Recalc_Alive (State);
+      Check_Level_Complete (State);
+   end Update_Vampires;
 
    ---------------------------------------------------------------------------
    --  Tick
