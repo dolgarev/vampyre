@@ -1,0 +1,7 @@
+.git
+.beads
+.beads.gate.lock
+.crush
+obj
+bin
+AGENTS.md
