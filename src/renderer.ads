@@ -17,7 +17,7 @@ package Renderer is
    --  Shown when all lives are lost
    procedure Show_Game_Over (State : Game_State);
 
-   --  Shown when all 8 levels are beaten
+   --  Shown when all levels are beaten
    procedure Show_Victory (State : Game_State);
 
    --  Show level selection menu

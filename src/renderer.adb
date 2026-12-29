@@ -19,20 +19,53 @@ package body Renderer is
    end Initialize_Colors;
 
    -------------------------------------------------------------------------
-   --  Helper: print Text centred on Win at absolute row Row
-   procedure Center_Text
-     (Win : Window; Row : Line_Position; Text : String) is
+   --  Clear the screen and return the top row for a block of content.
+   --  Content is centred vertically where space allows; on a short terminal
+   --  it starts at the top and individual rows are clipped by Center_Text.
+   procedure Prepare_Screen
+     (Win : Window; Half_Height : Integer; Top_Row : out Line_Position)
+   is
       L : Line_Count;
       C : Column_Count;
    begin
       Get_Size (Win, L, C);
-      declare
-         Col : constant Column_Position :=
-           Column_Position ((Integer (C) - Text'Length) / 2);
-      begin
-         Move_Cursor (Win, Row, Col);
-         Add (Win, Text);
-      end;
+      Top_Row := Line_Position (Integer'Max (0, Integer (L) / 2 - Half_Height));
+      Erase (Win);
+   end Prepare_Screen;
+
+   -------------------------------------------------------------------------
+   --  Helper: print Text centred on Win at absolute row Row, clipping on
+   --  both axes when the terminal is too small for the text.
+   procedure Center_Text
+     (Win : Window; Row : Line_Position; Text : String)
+   is
+      L             : Line_Count;
+      C             : Column_Count;
+      Visible_Length : Integer;
+      Col           : Column_Position;
+   begin
+      if Text'Length = 0 then
+         return;
+      end if;
+
+      Get_Size (Win, L, C);
+      if Row < 0 or else Row >= Line_Position (L) then
+         return;
+      end if;
+
+      --  Avoid the bottom-right cell: writing it makes ncurses return ERR.
+      if Row = Line_Position (L) - 1 then
+         Visible_Length := Integer'Min (Text'Length, Integer (C) - 1);
+      else
+         Visible_Length := Integer'Min (Text'Length, Integer (C));
+      end if;
+      if Visible_Length <= 0 then
+         return;
+      end if;
+
+      Col := Column_Position ((Integer (C) - Visible_Length) / 2);
+      Move_Cursor (Win, Row, Col);
+      Add (Win, Text (Text'First .. Text'First + Visible_Length - 1));
    end Center_Text;
 
    -------------------------------------------------------------------------
@@ -43,8 +76,11 @@ package body Renderer is
 
       --  Layout: 1 status row + Max_Rows map rows = Max_Rows + 1 total rows
       --          Max_Cols columns
-      L_Off : Line_Position;
-      C_Off : Column_Position;
+      L_Off      : Line_Position;
+      C_Off      : Column_Position;
+      Screen_Row : Line_Position;
+      Screen_Col : Column_Position;
+      Status_Row : Line_Position;
 
    begin
       Get_Size (Win, L, C);
@@ -58,12 +94,16 @@ package body Renderer is
 
       Erase (Win);
 
-      --  --- Draw map ---
+      --  --- Draw map, clipped to the visible part of the terminal ---
       for R in 1 .. Max_Rows loop
+         Screen_Row := L_Off + Line_Position (R - 1);
+         exit when Screen_Row >= Line_Position (L);
          for Col in 1 .. Max_Cols loop
-            Move_Cursor (Win,
-                         L_Off + Line_Position (R - 1),
-                         C_Off + Column_Position (Col - 1));
+            Screen_Col := C_Off + Column_Position (Col - 1);
+            exit when Screen_Col >= Column_Position (C)
+              or else (Screen_Row = Line_Position (L) - 1
+                       and then Screen_Col = Column_Position (C) - 1);
+            Move_Cursor (Win, Screen_Row, Screen_Col);
             case State.Map (R, Col) is
                when Wall =>
                   Set_Character_Attributes (Win, Color => Color_Pair (1));
@@ -93,38 +133,57 @@ package body Renderer is
 
       --  --- Death Animation Overlay ---
       if State.Player_Dead then
-         Move_Cursor (Win,
-                      L_Off + Line_Position (State.Player_Row - 1),
-                      C_Off + Column_Position (State.Player_Col - 1));
-         if (State.Death_Timer mod 4) < 2 then
-            Set_Character_Attributes
-              (Win,
-               Attr  => (Blink => True, others => False),
-               Color => Color_Pair (6));
-            Add (Win, Settings.Char_Dead);
-         else
-            Set_Character_Attributes (Win, Color => Color_Pair (3));
-            Add (Win, Settings.Char_Player);
+         Screen_Row := L_Off + Line_Position (State.Player_Row - 1);
+         Screen_Col := C_Off + Column_Position (State.Player_Col - 1);
+         if Screen_Row < Line_Position (L)
+           and then Screen_Col < Column_Position (C)
+           and then (Screen_Row < Line_Position (L) - 1
+                     or else Screen_Col < Column_Position (C) - 1)
+         then
+            Move_Cursor (Win, Screen_Row, Screen_Col);
+            if (State.Death_Timer mod 4) < 2 then
+               Set_Character_Attributes
+                 (Win,
+                  Attr  => (Blink => True, others => False),
+                  Color => Color_Pair (6));
+               Add (Win, Settings.Char_Dead);
+            else
+               Set_Character_Attributes (Win, Color => Color_Pair (3));
+               Add (Win, Settings.Char_Player);
+            end if;
          end if;
       end if;
 
       --  --- Status bar (row directly below the map) ---
-      declare
-         Bar : constant String := Formatting.Status_Bar (State);
-         Bar_Len : constant Integer := Integer'Min (Bar'Length, Max_Cols);
-         Pad_Len : constant Integer := (Max_Cols - Bar_Len) / 2;
-         S       : String (1 .. Max_Cols) := [others => ' '];
-      begin
-         --  Place the centred string into S
-         S (Pad_Len + 1 .. Pad_Len + Bar_Len) :=
-           Bar (Bar'First .. Bar'First + Bar_Len - 1);
+      Status_Row := L_Off + Line_Position (Max_Rows);
+      if Status_Row < Line_Position (L)
+        and then (Status_Row < Line_Position (L) - 1
+                  or else Integer (C) > 1)
+      then
+         declare
+            Bar        : constant String := Formatting.Status_Bar (State);
+            Avail_Cols : constant Integer :=
+              Integer'Max
+                (0,
+                 Integer (C) - Integer (C_Off)
+                 - Boolean'Pos (Status_Row = Line_Position (L) - 1));
+            Bar_Width  : constant Integer :=
+              Integer'Min (Max_Cols, Avail_Cols);
+            Bar_Len    : constant Integer :=
+              Integer'Min (Bar'Length, Bar_Width);
+            Pad_Len    : constant Integer := (Bar_Width - Bar_Len) / 2;
+            S          : String (1 .. Bar_Width) := [others => ' '];
+         begin
+            if Bar_Len > 0 then
+               S (Pad_Len + 1 .. Pad_Len + Bar_Len) :=
+                 Bar (Bar'First .. Bar'First + Bar_Len - 1);
+            end if;
 
-         Move_Cursor (Win,
-                      L_Off + Line_Position (Max_Rows),
-                      C_Off);
-         Set_Character_Attributes (Win, Color => Color_Pair (5));
-         Add (Win, S);
-      end;
+            Move_Cursor (Win, Status_Row, C_Off);
+            Set_Character_Attributes (Win, Color => Color_Pair (5));
+            Add (Win, S);
+         end;
+      end if;
 
       Refresh (Win);
    end Draw_Game;
@@ -132,14 +191,9 @@ package body Renderer is
    -------------------------------------------------------------------------
    procedure Show_Splash is
       Win : constant Window := Standard_Window;
-      L   : Line_Count;
-      C   : Column_Count;
       Row : Line_Position;
    begin
-      Get_Size (Win, L, C);
-      Row := Line_Position (Integer (L) / 2 - 8);
-      if Row < 0 then Row := 0; end if;
-      Erase (Win);
+      Prepare_Screen (Win, 8, Row);
 
       Set_Character_Attributes (Win, Color => Color_Pair (4));
       Center_Text (Win, Row + 0, " __   __ _    __  __ ____  ___ ___ ___ ");
@@ -172,14 +226,9 @@ package body Renderer is
    -------------------------------------------------------------------------
    procedure Show_Level_Complete (State : Game_State) is
       Win : constant Window := Standard_Window;
-      L   : Line_Count;
-      C   : Column_Count;
       Row : Line_Position;
    begin
-      Get_Size (Win, L, C);
-      Row := Line_Position (Integer (L) / 2 - 3);
-      if Row < 0 then Row := 0; end if;
-      Erase (Win);
+      Prepare_Screen (Win, 3, Row);
 
       Set_Character_Attributes (Win, Color => Color_Pair (2));
       Center_Text (Win, Row, "  L E V E L   C L E A R E D  ");
@@ -190,14 +239,7 @@ package body Renderer is
                    "     Steps taken: " & Integer'Image (State.Steps));
 
       Set_Character_Attributes (Win, Color => Color_Pair (5));
-      if State.Level < Settings.Max_Levels then
-         Center_Text (Win, Row + 5, "R - next level     Q - quit");
-      else
-         Set_Character_Attributes (Win, Color => Color_Pair (4));
-         Center_Text (Win, Row + 4, "All levels cleared!  Outstanding!");
-         Set_Character_Attributes (Win, Color => Color_Pair (5));
-         Center_Text (Win, Row + 6, "R - play again     Q - quit");
-      end if;
+      Center_Text (Win, Row + 5, "R - next level     Q - quit");
 
       Refresh (Win);
    end Show_Level_Complete;
@@ -205,14 +247,9 @@ package body Renderer is
    -------------------------------------------------------------------------
    procedure Show_Game_Over (State : Game_State) is
       Win : constant Window := Standard_Window;
-      L   : Line_Count;
-      C   : Column_Count;
       Row : Line_Position;
    begin
-      Get_Size (Win, L, C);
-      Row := Line_Position (Integer (L) / 2 - 3);
-      if Row < 0 then Row := 0; end if;
-      Erase (Win);
+      Prepare_Screen (Win, 3, Row);
 
       Set_Character_Attributes (Win, Color => Color_Pair (6));
       Center_Text (Win, Row, "  G A M E   O V E R  ");
@@ -231,14 +268,9 @@ package body Renderer is
    -------------------------------------------------------------------------
    procedure Show_Victory (State : Game_State) is
       Win : constant Window := Standard_Window;
-      L   : Line_Count;
-      C   : Column_Count;
       Row : Line_Position;
    begin
-      Get_Size (Win, L, C);
-      Row := Line_Position (Integer (L) / 2 - 4);
-      if Row < 0 then Row := 0; end if;
-      Erase (Win);
+      Prepare_Screen (Win, 4, Row);
 
       Set_Character_Attributes (Win, Color => Color_Pair (4));
       Center_Text (Win, Row,     "  Y O U   W I N !  ");
@@ -261,15 +293,11 @@ package body Renderer is
    -------------------------------------------------------------------------
    procedure Show_Level_Selection (Selected_Level : out Integer) is
       Win : constant Window := Standard_Window;
-      L   : Line_Count;
-      C   : Column_Count;
       Row : Line_Position;
       Key : Key_Code;
       Current_Selection : Integer := 1;
    begin
-      Get_Size (Win, L, C);
-      Row := Line_Position (Integer (L) / 2 - 4);
-      if Row < 0 then Row := 0; end if;
+      Prepare_Screen (Win, 4, Row);
 
       --  Main selection loop
       loop
