@@ -84,8 +84,11 @@ vampyre/
 └── src/
     ├── settings.ads     All game constants (no magic numbers)
     ├── engine.ads/adb   Game logic: movement, AI, physics
+    ├── input.ads/adb    Pure key-to-action mapping
+    ├── game_flow.ads/adb Pure level lifecycle and result state machine
     ├── renderer.ads/adb ncurses rendering
-    └── main.adb         Entry point and game loop
+    ├── application.ads/adb ncurses game loop wiring input, flow and renderer
+    └── main.adb         Entry point
 ```
 
 ## Configuration
