@@ -7,7 +7,8 @@ project Tests is
       "test_vampires.adb",
       "test_tick.adb",
       "test_input.adb",
-      "test_game_flow.adb");
+      "test_game_flow.adb",
+      "test_movement.adb");
    for Languages use ("Ada");
 
    package Builder is
@@ -16,6 +17,7 @@ project Tests is
       for Executable ("test_tick.adb") use "test_tick";
       for Executable ("test_input.adb") use "test_input";
       for Executable ("test_game_flow.adb") use "test_game_flow";
+      for Executable ("test_movement.adb") use "test_movement";
    end Builder;
 
    package Compiler is
