@@ -52,7 +52,12 @@ package Engine is
    procedure Update_Vampires (State : in out Game_State);
 
    --  One game-clock tick: decrement level timer, handle death animation.
-   procedure Tick (State : in out Game_State);
+   --  Timer_Enabled defaults to the Settings toggle; an explicit value lets
+   --  tests exercise the timer branch even when the setting is compile-time
+   --  disabled.
+   procedure Tick
+     (State         : in out Game_State;
+      Timer_Enabled : Boolean := Settings.Timer_Enabled);
 
 private
 

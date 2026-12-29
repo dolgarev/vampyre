@@ -470,7 +470,10 @@ package body Engine is
    ---------------------------------------------------------------------------
    --  Tick
    ---------------------------------------------------------------------------
-   procedure Tick (State : in out Game_State) is
+   procedure Tick
+     (State         : in out Game_State;
+      Timer_Enabled : Boolean := Settings.Timer_Enabled)
+   is
    begin
       --  Death animation countdown
       if State.Player_Dead then
@@ -489,11 +492,11 @@ package body Engine is
          return;
       end if;
 
-      --  Level timer countdown (only when enabled in Settings)
-      if Settings.Timer_Enabled then
+      --  Level timer countdown (only when enabled)
+      if Timer_Enabled then
          State.Ticks_Remaining := State.Ticks_Remaining - 1;
          if State.Ticks_Remaining <= 0 then
-            --  Time's up — lose a life and restart the level
+            --  Time's up — start death animation; main restarts the level
             Start_Death (State);
          end if;
       end if;
