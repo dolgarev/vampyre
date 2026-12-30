@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie-slim
+    steps:
+      - name: Install Build Dependencies
+        run: |
+          apt-get update
+          apt-get install -y git gnat gprbuild libncursesada-dev
+          rm -rf /var/lib/apt/lists/*
+
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build and Run Tests
+        run: |
+          mkdir -p obj bin
+          gprbuild -P tests/tests.gpr
+          for test_bin in bin/test_*; do
+            echo "Running $test_bin"
+            "$test_bin"
+          done
+
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: debian:trixie-slim
+    steps:
+      - name: Install Build Dependencies
+        run: |
+          apt-get update
+          apt-get install -y git gnat gprbuild libncursesada-dev
+          rm -rf /var/lib/apt/lists/*
+
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Build Vampyre
+        run: |
+          mkdir -p obj bin
+          gprbuild -P vampyre.gpr
