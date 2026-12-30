@@ -62,7 +62,7 @@ WAMP and Vampyre share the core survival-by-trapping idea and chain pushing, but
 
 | Mechanic | BK-0010 WAMP (1986) | Current Vampyre |
 |---|---|---|
-| Playfield | 30×20 cells | 78×20 cells inside border |
+| Playfield | 30×20 cells | 78×20 cells including border (76×18 playable interior) |
 | Player movement | 4 cardinal directions + `N` stay/pass turn | 4 cardinal directions via arrow keys; no explicit pass action |
 | Time model | Turn-based: one player action → every vampire takes one step | Step-driven arcade: vampires move only after 6 successful day steps or 2 successful night steps; no real-time clock |
 | Effect of failed/idle action | Blocked attempt and pass turn advance the round and let vampires move | Failed move does not increment `Steps` or vampire ticker; leaving the keyboard idle freezes vampires entirely |
@@ -77,11 +77,11 @@ WAMP and Vampyre share the core survival-by-trapping idea and chain pushing, but
 
 ### Key mechanical differences
 
-1. **WAMP is genuinely turn-based; Vampyre is not.** WAMP gives every vampire one move per player turn. Vampyre lets the player make up to 6 free moves during the day and 2 at night before the vampires act. Conversely, pressing no key in Vampyre stops the enemy clock completely, while in WAMP a pass/failed attempt still lets the vampires move.
+1. **WAMP is genuinely turn-based; Vampyre is not.** WAMP gives every vampire one move per player turn. Vampyre advances vampires only on every 6th successful player step by day (every 2nd at night); blocked attempts and idle time do not advance them, so the player can take up to 5 free steps between updates during the day (1 at night). In WAMP a pass/failed attempt still lets the vampires move.
 2. **Random AI versus deterministic AI.** WAMP's vampire can vary its escape when blocked. Vampyre has no random component in enemy movement and uses a fixed Chebyshev-distance rule; with the same board and positions its consequences differ from WAMP, especially around blocked routes.
 3. **Failure has different weight.** WAMP ends the attempt on the first capture; Vampyre grants 3 lives and restores the exact same generated layout after each death. Manual `R` restart and `Q` quitting are remake additions.
 4. **No progression versus a finite campaign.** WAMP has no levels or difficulty settings, only a chosen number of vampires and a random field. Vampyre has 10 selectable stages with coupled vampire and block counts, a level-complete/game-over flow, and a final victory screen.
-5. **Setup and layout are different.** WAMP randomizes the starting positions and stones without a connectivity guarantee. Vampyre uses deterministic corner-ring spawns, clears a 3×3 area around the player, and retries block generation to keep vampires 4-connected to the player.
+5. **Setup and layout are different.** WAMP randomizes the starting positions and stones without a connectivity guarantee. Vampyre uses deterministic corner-ring spawns, clears a 3×3 area around the player, and retries block generation with a deterministic reachability-preserving fallback to keep vampires 4-connected to the player.
 6. **Invented systems.** Day/night, lives, optional timer, step/trapped counters, splash/level-selection screens, and the finite campaign are not present in WAMP. The only substantial shared mechanical rules are grid movement, chain-pushing without crushing, and a simultaneous “all enemies blocked” victory condition.
 
 WAMP is therefore closer to Agat-7 in its *win condition* than in its *tempo*: it is a discrete puzzle-like survival game, whereas current Vampyre is a step-driven arcade adaptation with a different pacing and progression system.

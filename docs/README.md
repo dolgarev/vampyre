@@ -23,5 +23,5 @@ The primary sources are:
 - **Proved from binary/source** means observed directly in the executable, disassembly, FOCAL listing, or manual text.
 - **Help-screen evidence** means text built into the game itself.
 - **Uncertain** means the behaviour is either not measured on original hardware or not supported by a primary source.
-- Current implementation facts refer to the Ada sources under `src/` at the time of this research.
+- Current implementation facts refer to the Ada sources under `src/`.
 - The name “Heads” mentioned in older project descriptions is not supported by any primary source found for these games.

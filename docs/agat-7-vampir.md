@@ -187,19 +187,19 @@ The current implementation keeps the broad idea of pushing blocks to trap pursui
 
 | Mechanic | Original Agat-7 *Vampir* | Current Vampyre |
 |---|---|---|
-| Playfield | 30×29 cells inside border (32×32 screen grid) | 78×20 cells inside border (80×22 including border) |
+| Playfield | 30×29 cells inside border (32×32 screen grid) | 78×20 cells including border (76×18 playable interior) |
 | Player movement | 8 directions, including diagonals | 4 cardinal directions only |
 | Input | Right-hand keys, redefinable; `РЕД` pause; exit command | Arrow keys; `R` restart; `Q` quit; no pause/redefinition |
 | Block pushing | Chains in all 8 directions, including diagonal; cannot push into beasts or walls | Chains in 4 directions; cannot push through vampires |
 | Timing | Real-time NMI (~50 Hz nominal); speed setting 1..32; play continues while player is idle | Advances only on successful player steps: once every 6 steps by day, every 2 by night, 12-step phase; idle freezes the game |
 | Beast AI | Deterministic target-relative priority list; directly opposite direction omitted; sequential updates from last beast to first | Deterministic minimum Chebyshev distance with fixed direction order; two-pass target calculation then sequential application; a directly opposite free cell is a valid escape |
 | Trap/win condition | All beasts fail their tested moves in the same tick; individually trapped beasts can resume; checked by timer/main loop | All 8 adjacent cells blocked for every vampire; trapped state is recalculated on vampire updates; level complete when all are trapped at that update |
-| Detection timing | Main loop/beast timer checks continuously while game is running | Final block push can trap all vampires, but completion is only recognised on the next vampire update (up to 6 successful player steps later) |
+| Detection timing | Main loop/beast timer checks continuously while game is running | Final block push can trap all vampires, but completion is recognised only on a vampire update: at most 5 further successful steps by day (1 by night), or immediately if that push triggers the update |
 | Loss | One collision ends the attempt; death animation then title/rules/menu; no lives | 3 lives; death animation; level restarts from the exact saved initial layout preserving lives; separate game-over screen |
 | Levels | Setting `УРОВЕНЬ` 1..10 controls blocks per beast; beast count +1 per cleared level (max 48); setting itself does not increase; indefinite play | 10 selectable campaign levels; level N has N+1 vampires and 60−2×(N−1) blocks; R must be pressed to continue; victory after level 10 |
-| Starting layout | Random blocks on empty cells with no connectivity check or spawn exclusion; fixed player center `(15,15)`; first beast `(1,1)`; fixed 48-entry spawn table | Fixed player center; vampires spawn in concentric rings from corners; 3×3 area around player kept clear; up to 20 retries to keep all vampires 4-connected to the player |
+| Starting layout | Random blocks on empty cells with no connectivity check or spawn exclusion; fixed player center `(15,15)`; first beast `(1,1)`; fixed 48-entry spawn table | Fixed player center; vampires spawn in concentric rings from corners; 3×3 area around player kept clear; up to 20 random attempts with a deterministic reachability-preserving fallback keep all vampires 4-connected to the player |
 | Extra HUD/state | Only `УРОВЕНЬ`, `СКОРОСТЬ`, `X <beasts>` | Day/night indicator, level, steps, optional timer, lives, trapped count |
-| Extra mechanics | None of the listed remake additions | Day/night cycle, lives, timer, finite campaign, level selection, steps/trapped counters, victory/game-over screens |
+| Extra mechanics | None of the listed remake additions | Day/night cycle, lives, optional timer, finite campaign, level selection, steps/trapped counters, victory/game-over screens |
 
 ### The most consequential differences
 
